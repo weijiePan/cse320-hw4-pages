@@ -8,7 +8,26 @@ size_t sf_va_vpn(sf_va_t va, unsigned level)
 {
     (void)va;
     (void)level;
-    return 0;
+    //which bit has which level?
+    //levels(upper to lower) 
+    //entry 2:1gb, 2^39/1gb = 2^9,512 level 2, bit 38-30
+    //entry 1:2MB, 2^30/2^20 = 2^10, 1024 level 1 bit 29-21
+    //entry 0:4kb, 2^20/2^12 = 2^8, 256 level 0 bit bit 20-12
+    //exclude address 0
+
+    unsigned int result = 0;
+    switch(level){
+        case 2:
+            result = (va >> 30) & 0x1FF;
+            break;
+        case 1:
+            result = (va >> 21) & 0x1FF;
+            break;
+        case 0:
+            result = (va >> 12) & 0x1FF;
+            break;
+    }
+    return result;
 }
 
 /* Return the byte offset within a page (low 12 bits of the virtual address). */

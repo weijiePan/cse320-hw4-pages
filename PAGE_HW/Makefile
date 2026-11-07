@@ -1,7 +1,7 @@
 CC ?= cc
 PYTHON ?= python3
 CPPFLAGS := -Iinclude
-CFLAGS := -Wall -Wextra -Wswitch-enum -std=c11 -pedantic
+CFLAGS := -Wall -Wextra -Wswitch-enum -std=c11 -pedantic -g
 
 # Physical memory in bytes: 4 MiB / 4096 = 1024 frames by default.
 # Use make -B SF_PHYS_MEM_SIZE=... when changing the memory size.
@@ -13,7 +13,7 @@ TARGET := $(BIN_DIR)/sf_vm
 TEST_TARGET := $(BIN_DIR)/sf_vm_tests
 
 SOURCES := $(wildcard src/*.c)
-TEST_SOURCES := $(wildcard tests/*.c) $(filter-out src/main.c,$(SOURCES))
+TEST_SOURCES := $(wildcard test/*.c) $(filter-out src/main.c,$(SOURCES))
 HEADERS := $(wildcard includes/*.h src/*.h)
 TEST_HEADERS := $(wildcard tests/*.h)
 

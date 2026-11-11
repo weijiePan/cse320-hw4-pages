@@ -11,7 +11,7 @@ sf_vm_result_t sf_vm_walk(
      * Preserve existing state and release acquired frames if the walk fails.
      * See vm.h and the README for validation and result guarantees.
      */
-
+    
     (void)vm;
     (void)va;
     (void)allocate;

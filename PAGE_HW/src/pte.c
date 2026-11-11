@@ -78,7 +78,7 @@ sf_pte_t sf_pte_make(sf_frame_t frame, uint64_t flags)
     (void)frame;
     (void)flags;
     sf_pte_t entry = (frame << SF_PTE_FRAME_SHIFT) | flags;
-
+    return entry;
 }
 
 /* Extract the frame number from a PTE per the layout in pte.h. */

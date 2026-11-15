@@ -1,5 +1,6 @@
 #include "frame.h"
 #include "stdbool.h"
+#include "string.h"
 /* Keep all persistent metadata in allocator->state.
  * Its capacity is SF_FRAME_ALLOCATOR_STATE_SIZE bytes. Do not access guest bytes.
  * Required pointers are non-NULL; initialize the allocator before other calls.
@@ -10,9 +11,10 @@ void sf_frame_allocator_init(sf_frame_allocator_t *allocator)
     // TODO: Initialize metadata so every frame, including frame 0, is free.
     // Reset any previous ownership state.
     (void)allocator;
-    for(int i = 0; i < SF_FRAME_ALLOCATOR_STATE_SIZE; i++){
-        allocator->state[i] = 0;
-    }
+    // for(int i = 0; i < SF_NUM_FRAME; i++){
+    //     allocator->state[i * 128] = 0;
+    // }
+    memset(allocator->state, 0, SF_FRAME_ALLOCATOR_STATE_SIZE );
 }
 
 bool sf_frame_allocator_alloc(
@@ -24,7 +26,7 @@ bool sf_frame_allocator_alloc(
     (void)allocator;
     (void)out_frame;
     int is_allocated = false;
-    for(size_t i = 0; i < SF_FRAME_ALLOCATOR_STATE_SIZE; i++){
+    for(size_t i = 0; i < SF_NUM_FRAME; i++){
         size_t offset = i * 128;
         if(allocator->state[offset] == 0){
             allocator->state[offset] = 1;
@@ -46,7 +48,7 @@ bool sf_frame_allocator_free(sf_frame_allocator_t *allocator, sf_frame_t frame)
     // For an invalid or already-free frame, return false without changes.
     (void)allocator;
     (void)frame;
-    if(frame > SF_NUM_FRAME) return false;
+    if(frame >= SF_NUM_FRAME) return false;
     size_t offset = frame * 128;
     if(allocator->state[offset] == 0){
         return false;
@@ -65,7 +67,7 @@ bool sf_frame_allocator_is_allocated(
     // Do not change state.
     (void)allocator;
     (void)frame;
-    if(frame > SF_NUM_FRAME) return false;
+    if(frame >= SF_NUM_FRAME) return false;
     size_t offset = frame * 128;
     if(allocator->state[offset] == 0){
         return false;
@@ -86,19 +88,25 @@ bool sf_frame_allocator_find_free_run(
     (void)allocator;
     (void)frame_count;
     (void)out_first;
-    size_t left = 0;    
-    size_t right = 0;
-    while(left < SF_NUM_FRAME && right < SF_NUM_FRAME){
-        size_t offset = right * 128;
-        if(allocator->state[offset] == 1){
-            left = right + 1;
-            right = left;
+  
+    if(frame_count <= 0 || frame_count > SF_NUM_FRAME ) return false;
+    size_t left = 0;
+    size_t start = 0;  
+    size_t free_frames = 0;
+    while(left < SF_NUM_FRAME){
+        if(allocator->state[left * 128] == 0){
+            free_frames++;
+        }else{
+            left++;
+            start = left;
+            free_frames = 0;
+            continue;
         }
-        if(right-left >= frame_count && right < SF_NUM_FRAME){
-            *out_first = left;
+        if(free_frames >= frame_count){
+            *out_first = start;
             return true;
         }
-        right++;
+        left++;
     }
 
     return false;

@@ -16,7 +16,33 @@ sf_vm_result_t sf_vm_walk(
     (void)va;
     (void)allocate;
     (void)out_pte_pa;
-    return SF_VM_INVALID_ADDRESS;
+
+//      SF_VM_OK = 0,
+//     SF_VM_PAGE_FAULT,
+//     SF_VM_INVALID_ADDRESS,
+//     SF_VM_PROTECTION_FAULT,
+//     SF_VM_OUT_OF_MEMORY,
+//     SF_VM_ALREADY_MAPPED
+    sf_pa_t dist;
+    sf_frame_t cur_frame = vm->root_frame;  
+    if(va < SF_USER_VA_BASE || va >= SF_VA_LIMIT) return SF_VM_INVALID_ADDRESS;
+    for(int i = 2; i >= 0; i--){
+        if(cur_frame){
+            
+        }
+        size_t level = sf_va_vpn(va, i);
+        dist =  cur_frame * SF_PAGE_SIZE +  level * sizeof(sf_pte_t);
+        sf_pte_t pte = sf_vm_read_pte(vm, dist);
+        if(i != 0 && !sf_pte_is_present(pte)){
+            return SF_VM_PAGE_FAULT;
+        };
+        if(i != 0 ) cur_frame = sf_pte_frame(pte);
+        
+    }
+    *out_pte_pa = dist;
+    return SF_VM_OK;
+
+
 }
 
 sf_vm_result_t sf_vm_map_page(

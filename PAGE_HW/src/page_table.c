@@ -23,20 +23,45 @@ sf_vm_result_t sf_vm_walk(
 //     SF_VM_PROTECTION_FAULT,
 //     SF_VM_OUT_OF_MEMORY,
 //     SF_VM_ALREADY_MAPPED
-    sf_pa_t dist;
-    sf_frame_t cur_frame = vm->root_frame;  
     if(va < SF_USER_VA_BASE || va >= SF_VA_LIMIT) return SF_VM_INVALID_ADDRESS;
-    for(int i = 2; i >= 0; i--){
-        if(cur_frame){
+    if(vm->root_frame == SF_INVALID_FRAME){
+        if(vm->root_frame == SF_INVALID_FRAME && allocate == false){
+            return SF_VM_PAGE_FAULT;
+        }else if(vm->root_frame == SF_INVALID_FRAME && allocate == true){
             
+            if(!sf_frame_alloc(vm, &vm->root_frame)) return SF_VM_OUT_OF_MEMORY;
+            memset(&(vm->data[vm->root_frame * SF_PAGE_SIZE]), 0, SF_PAGE_SIZE);
         }
+    }
+   
+    sf_frame_t cur_frame = vm->root_frame;  
+    sf_pa_t prev;
+    sf_pa_t dist = cur_frame * SF_PAGE_SIZE +  2 * sizeof(sf_pte_t);
+
+    for(int i = 2; i >= 0; i--){
         size_t level = sf_va_vpn(va, i);
+        prev = dist;
         dist =  cur_frame * SF_PAGE_SIZE +  level * sizeof(sf_pte_t);
         sf_pte_t pte = sf_vm_read_pte(vm, dist);
-        if(i != 0 && !sf_pte_is_present(pte)){
+        if(i != 0 && !sf_pte_is_present(pte) && allocate == true){
+            sf_frame_t new_frame;
+            if(!sf_frame_allocator_alloc(&(vm->frames), &new_frame)){
+                return SF_VM_OUT_OF_MEMORY;
+            }
+            cur_frame = new_frame;
+            memset(&(vm->data[new_frame * SF_PAGE_SIZE]), 0, SF_PAGE_SIZE);
+            sf_pte_t new_pte = sf_pte_make(new_frame, SF_PTE_V);
+
+            sf_vm_write_pte(vm, dist, new_pte );
+            
+        }else if(i != 0 && !sf_pte_is_present(pte) && allocate == false){
             return SF_VM_PAGE_FAULT;
-        };
-        if(i != 0 ) cur_frame = sf_pte_frame(pte);
+        }else if (i != 0){
+            if(sf_pte_flags(pte) != SF_PTE_V){
+                return SF_VM_INVALID_ADDRESS;
+            }
+             cur_frame = sf_pte_frame(pte);
+        }
         
     }
     *out_pte_pa = dist;

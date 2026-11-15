@@ -101,8 +101,7 @@ uint64_t sf_pte_flags(sf_pte_t pte)
 uint64_t sf_pte_permissions(sf_pte_t pte)
 {
     (void)pte;
-    uint64_t mask = ~((~0x0ULL)<<3);
-    return pte & mask;
+    return pte & SF_PTE_PERMISSIONS;
 }
 
 /* Return true if the PTE has the Valid bit (SF_PTE_V) set. */
@@ -121,16 +120,17 @@ bool sf_permissions_valid(uint64_t permissions)
 {
     (void)permissions;
     //non-zero
-    uint64_t mask = ~((~0x0ULL)<<3);
-    if((permissions & mask) == 0) return false;
-    //no bits outsideof RWX
-    if((permissions & ~(mask)) > 0) return false;
-    //If W is set R must also be set
-    mask = 0x1ULL << 2;
-    if((permissions & mask) > 1){
-        mask = 0x1ULL << 1;
-        if(permissions & mask) return false;
+    if((permissions & SF_PTE_PERMISSIONS) == 0) return false;
+    //requires both R and W
+    if((permissions &  SF_PTE_W ) > 0){
+        if((permissions & (SF_PTE_R | SF_PTE_W)) != 6){
+                        return false;
+        }
     }
+    //If W is set R must also be set
+    //no bit outside R/W/X
+    if((permissions & ~SF_PTE_PERMISSIONS) > 0)
+        return false;
     return true;
 }
 
@@ -148,7 +148,7 @@ uint64_t sf_access_permission(sf_vm_access_t access)
     uint64_t permissions;
     switch(access){
         case SF_VM_ACCESS_READ:
-            permissions = SF_PTE_X;
+            permissions = SF_PTE_R;
             break;
         case SF_VM_ACCESS_WRITE:
             permissions = SF_PTE_W;
@@ -156,6 +156,8 @@ uint64_t sf_access_permission(sf_vm_access_t access)
         case SF_VM_ACCESS_EXECUTE:
             permissions = SF_PTE_X;
             break;
+        default:
+            return 0;
     }
     return permissions;
 }

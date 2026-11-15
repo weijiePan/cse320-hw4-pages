@@ -115,7 +115,22 @@ sf_vm_result_t sf_vm_map_page(
     (void)va;
     (void)frame;
     (void)permissions;
-    return SF_VM_INVALID_ADDRESS;
+    if(va % SF_PAGE_SIZE || va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
+        return SF_VM_INVALID_ADDRESS;
+    }
+    sf_vm_result_t result;
+    sf_pa_t out_pa; 
+    if(!sf_frame_allocator_is_allocated(&(vm->frames), frame)) return SF_VM_INVALID_ADDRESS;
+    if(!sf_permissions_valid(permissions)) return SF_VM_PROTECTION_FAULT;
+    if((result = sf_vm_walk(vm, va, true, &out_pa)) != SF_VM_OK) return result;
+    sf_pte_t pte = sf_vm_read_pte(vm, out_pa);
+    if(sf_pte_is_present(pte)){
+        return SF_VM_ALREADY_MAPPED;
+    }else{
+        sf_pte_t new_pte = sf_pte_make(frame, permissions | SF_PTE_V);
+        sf_vm_write_pte(vm, out_pa, new_pte);
+        return SF_VM_OK;
+    }
 }
 
 

@@ -1,5 +1,5 @@
 #include <assert.h>
-
+#include <string.h>
 #include "tlb.h"
 
 /* TODO bodies are placeholders: lookup returns false without changing its
@@ -10,6 +10,9 @@ void sf_tlb_flush(sf_tlb_t *tlb)
 {
     // TODO: Invalidate every TLB entry.
     (void)tlb;
+    for(int i = 0; i < SF_TLB_ENTRIES; i++){
+        memset(&(tlb->entries[i]), 0, sizeof(sf_tlb_entry_t));
+    }
 }
 
 bool sf_tlb_lookup(const sf_tlb_t *tlb, sf_va_t va, sf_tlb_entry_t *out_entry)
@@ -19,7 +22,15 @@ bool sf_tlb_lookup(const sf_tlb_t *tlb, sf_va_t va, sf_tlb_entry_t *out_entry)
     (void)tlb;
     (void)va;
     (void)out_entry;
+    size_t index =  sf_tlb_index(va);
+    size_t vpn = sf_tlb_vpn(va);
+    sf_tlb_entry_t ent = tlb->entries[index];
+    if(ent.valid && ent.vpn == vpn){
+        *out_entry = ent;
+        return true;
+    }
     return false;
+
 }
 
 void sf_tlb_insert(sf_tlb_t *tlb, sf_va_t va, sf_frame_t frame,
@@ -30,6 +41,14 @@ void sf_tlb_insert(sf_tlb_t *tlb, sf_va_t va, sf_frame_t frame,
     (void)va;
     (void)frame;
     (void)permissions;
+    size_t index =  sf_tlb_index(va);
+    size_t vpn = sf_tlb_vpn(va);
+    sf_tlb_entry_t *ent = &(tlb->entries[index]);
+    ent->frame = frame;
+    ent->permissions = permissions;
+    ent->vpn = vpn;
+    ent->valid = true;
+
 }
 
 void sf_tlb_invalidate(sf_tlb_t *tlb, sf_va_t va)
@@ -37,4 +56,12 @@ void sf_tlb_invalidate(sf_tlb_t *tlb, sf_va_t va)
     // TODO: Invalidate the indexed entry only if its tag matches this page.
     (void)tlb;
     (void)va;
+    size_t index =  sf_tlb_index(va);
+    size_t vpn = sf_tlb_vpn(va);
+    sf_tlb_entry_t *ent = &(tlb->entries[index]);
+    if(ent->vpn == vpn && ent->valid){
+        ent->valid = false;
+    }
+    
+
 }

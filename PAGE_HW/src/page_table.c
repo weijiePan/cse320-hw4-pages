@@ -171,7 +171,18 @@ sf_vm_result_t sf_vm_translate(
     (void)va;
     (void)access;
     (void)out_pa;
-    return SF_VM_INVALID_ADDRESS;
+    sf_frame_t out_frame;
+    uint64_t out_permissions;
+    sf_vm_lookup_page(vm, va, &out_frame, &out_permissions);
+    switch(access){
+        SF_VM_ACCESS_READ:
+            if(out_permissions & SF_PTE_R) return SF_VM_OK;
+        SF_VM_ACCESS_WRITE:
+            if(out_permissions & SF_PTE_W) return SF_VM_OK;
+        SF_VM_ACCESS_EXECUTE:
+            if(out_permissions & SF_PTE_X) return SF_VM_OK;
+    }
+    return SF_VM_PROTECTION_FAULT;
 }
 
 sf_vm_result_t sf_vm_resolve(
@@ -184,6 +195,7 @@ sf_vm_result_t sf_vm_resolve(
     (void)va;
     (void)access;
     (void)out_pa;
+   
     return SF_VM_INVALID_ADDRESS;
 }
 

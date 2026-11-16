@@ -184,7 +184,6 @@ sf_vm_result_t sf_vm_translate(
             }
             break;
         case SF_VM_ACCESS_WRITE:
-            *out_pa = out_frame * SF_PAGE_SIZE + sf_va_page_offset(va);
             if(out_permissions & SF_PTE_W) {
                 *out_pa = out_frame * SF_PAGE_SIZE + sf_va_page_offset(va);
                 return SF_VM_OK;

@@ -255,12 +255,13 @@ sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
           
             permissions = permissions | SF_PTE_V;
             sf_pte_t ent = sf_vm_read_pte(vm, out_pa);
+             if(!sf_pte_is_present(ent)){
+                return(SF_VM_PAGE_FAULT);
+            }
             if(!sf_permissions_valid(sf_pte_permissions(ent))){
                 return(SF_VM_INVALID_ADDRESS);
             }
-            if(!sf_pte_is_present(ent)){
-                return(SF_VM_PAGE_FAULT);
-            }
+           
             ent = sf_pte_make(sf_pte_frame(ent), permissions);
             sf_vm_write_pte(vm, out_pa, ent);
             sf_tlb_invalidate(&(vm->tlb), va);

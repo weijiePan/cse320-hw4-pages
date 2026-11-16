@@ -171,16 +171,31 @@ sf_vm_result_t sf_vm_translate(
     (void)va;
     (void)access;
     (void)out_pa;
+    if(!sf_permissions_valid(sf_access_permission(access))) return SF_VM_PROTECTION_FAULT;
     sf_frame_t out_frame;
     uint64_t out_permissions;
-    sf_vm_lookup_page(vm, va, &out_frame, &out_permissions);
+    sf_vm_result_t result = sf_vm_lookup_page(vm, va, &out_frame, &out_permissions);
+    if(result != SF_VM_OK) return result;
     switch(access){
-        SF_VM_ACCESS_READ:
-            if(out_permissions & SF_PTE_R) return SF_VM_OK;
-        SF_VM_ACCESS_WRITE:
-            if(out_permissions & SF_PTE_W) return SF_VM_OK;
-        SF_VM_ACCESS_EXECUTE:
-            if(out_permissions & SF_PTE_X) return SF_VM_OK;
+        case SF_VM_ACCESS_READ:
+            if(out_permissions & SF_PTE_R) {
+                *out_pa = out_frame * SF_PAGE_SIZE + sf_va_page_offset(va);
+                return SF_VM_OK;
+            }
+            break;
+        case SF_VM_ACCESS_WRITE:
+            *out_pa = out_frame * SF_PAGE_SIZE + sf_va_page_offset(va);
+            if(out_permissions & SF_PTE_W) {
+                *out_pa = out_frame * SF_PAGE_SIZE + sf_va_page_offset(va);
+                return SF_VM_OK;
+            }
+            break;
+        case SF_VM_ACCESS_EXECUTE:
+            if(out_permissions & SF_PTE_X){
+                *out_pa = out_frame * SF_PAGE_SIZE + sf_va_page_offset(va);
+                return SF_VM_OK;
+            } 
+            break;
     }
     return SF_VM_PROTECTION_FAULT;
 }

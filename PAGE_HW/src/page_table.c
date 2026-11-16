@@ -244,18 +244,22 @@ sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
         sf_vm_result_t result;
         sf_pa_t out_pa;
         uint64_t perm;
-        if(va % SF_PAGE_SIZE || va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
-            return SF_VM_INVALID_ADDRESS;
-        }
         if(!sf_permissions_valid(permissions)){
             return SF_VM_PROTECTION_FAULT;
         }
+        if(va % SF_PAGE_SIZE || va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
+            return SF_VM_INVALID_ADDRESS;
+        }
+        
         if((result  = sf_vm_walk(vm, va, false, &out_pa)) == SF_VM_OK){
           
             permissions = permissions | SF_PTE_V;
             sf_pte_t ent = sf_vm_read_pte(vm, out_pa);
-            if(!sf_pte_is_present(ent) || !sf_permissions_valid(ent)){
+            if(!sf_permissions_valid(sf_pte_permissions(ent))){
                 return(SF_VM_INVALID_ADDRESS);
+            }
+            if(!sf_pte_is_present(ent)){
+                return(SF_VM_PAGE_FAULT);
             }
             ent = sf_pte_make(sf_pte_frame(ent), permissions);
             sf_vm_write_pte(vm, out_pa, ent);

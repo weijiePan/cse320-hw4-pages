@@ -269,7 +269,6 @@ sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
         }else{
             return result;
         }
-        return SF_VM_INVALID_ADDRESS;
 }
 
 
@@ -280,7 +279,35 @@ sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
     (void)vm;
     (void)va;
     (void)out_frame;
+    sf_vm_result_t result;
+        sf_pa_t out_pa;
+        uint64_t perm;
+        if(va % SF_PAGE_SIZE || va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
+            return SF_VM_INVALID_ADDRESS;
+        }
+        
+        if((result  = sf_vm_walk(vm, va, false, &out_pa)) == SF_VM_OK){          
+           sf_pte_t ent = sf_vm_read_pte(vm, out_pa);
+             if(!sf_pte_is_present(ent)){
+                return(SF_VM_PAGE_FAULT);
+            }
+            if(!sf_permissions_valid(sf_pte_permissions(ent))){
+                return(SF_VM_INVALID_ADDRESS);
+            }
+            if(!sf_frame_allocator_is_allocated(&(vm->frames), sf_pte_frame(ent))){
+                return(SF_VM_INVALID_ADDRESS);
+            }
+            *out_frame = sf_pte_frame(ent);
+            ent = sf_pte_make(sf_pte_frame(ent), 0x0);
+            sf_vm_write_pte(vm, out_pa, 0);
+            sf_tlb_invalidate(&(vm->tlb), va);
+            return SF_VM_OK;
+        }else{
+            return result;
+        }
+
     return SF_VM_INVALID_ADDRESS;
+
 }
 
 
@@ -293,5 +320,5 @@ sf_vm_result_t sf_vm_next_mapped_page(
     (void)start;
     (void)end;
     (void)out_va;
-    return SF_VM_INVALID_ADDRESS;
+    return SF_VM_INVALID_ADDRESS;   
 }

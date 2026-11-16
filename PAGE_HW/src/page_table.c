@@ -171,7 +171,10 @@ sf_vm_result_t sf_vm_translate(
     (void)va;
     (void)access;
     (void)out_pa;
-    if(!sf_permissions_valid(sf_access_permission(access))) return SF_VM_PROTECTION_FAULT;
+    uint64_t perm_bits = sf_access_permission(access);
+    if(perm_bits == 0){
+        return SF_VM_INVALID_ADDRESS;
+    }
     sf_frame_t out_frame;
     uint64_t out_permissions;
     sf_vm_result_t result = sf_vm_lookup_page(vm, va, &out_frame, &out_permissions);
@@ -209,17 +212,59 @@ sf_vm_result_t sf_vm_resolve(
     (void)va;
     (void)access;
     (void)out_pa;
-   
+    if(va % SF_PAGE_SIZE || va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
+        return SF_VM_INVALID_ADDRESS;
+    }
+    uint64_t perms = sf_access_permission(access);
+    if(perms == 0){
+        return SF_VM_INVALID_ADDRESS;
+    }
+    sf_tlb_entry_t ent;
+    if(sf_tlb_lookup(&(vm->tlb), va, &ent)){
+        *out_pa = ent.frame * SF_PAGE_SIZE;
+        return SF_VM_OK;
+    }
+    sf_vm_result_t result;
+    
+    if((result  = sf_vm_translate(vm, va, access, out_pa)) == SF_VM_OK){
+        return SF_VM_OK;
+    }else{
+        return result;
+    }
+
     return SF_VM_INVALID_ADDRESS;
 }
 
 sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
-{
-    // TODO: Change leaf permissions, preserve its frame and data, and invalidate its TLB entry.
-    (void)vm;
-    (void)va;
-    (void)permissions;
-    return SF_VM_INVALID_ADDRESS;
+    {
+        // TODO: Change leaf permissions, preserve its frame and data, and invalidate its TLB entry.
+        (void)vm;
+        (void)va;
+        (void)permissions;  
+        sf_vm_result_t result;
+        sf_pa_t out_pa;
+        uint64_t perm;
+        if(va % SF_PAGE_SIZE || va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
+            return SF_VM_INVALID_ADDRESS;
+        }
+        if(!sf_permissions_valid(permissions)){
+            return SF_VM_PROTECTION_FAULT;
+        }
+        if((result  = sf_vm_walk(vm, va, false, &out_pa)) == SF_VM_OK){
+          
+            permissions = permissions | SF_PTE_V;
+            sf_pte_t ent = sf_vm_read_pte(vm, out_pa);
+            if(!sf_pte_is_present(ent) || !sf_permissions_valid(ent)){
+                return(SF_VM_INVALID_ADDRESS);
+            }
+            ent = sf_pte_make(sf_pte_frame(ent), permissions);
+            sf_vm_write_pte(vm, out_pa, ent);
+            sf_tlb_invalidate(&(vm->tlb), va);
+            return SF_VM_OK;
+        }else{
+            return result;
+        }
+        return SF_VM_INVALID_ADDRESS;
 }
 
 

@@ -270,7 +270,24 @@ sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
             return result;
         }
 }
-
+bool empty_frame(sf_vm_t *vm, sf_frame_t frame){
+    if(frame == SF_INVALID_FRAME) return false;
+    sf_pa_t dist = frame * SF_PAGE_SIZE;
+    for(int i = 0; i < SF_PT_ENTRIES; i++){
+        sf_pte_t test = sf_vm_read_pte(vm, dist);
+        if(sf_pte_is_present(test)){
+            return false; 
+        }
+        dist += sizeof(sf_pte_t);
+    }
+    return true;
+    
+}
+void clear_frame(sf_vm_t *vm, sf_frame_t frame){
+    sf_frame_allocator_free(&(vm->frames), frame);
+    sf_pte_t *table = vm->data + frame * SF_PAGE_SIZE;
+    memset(table, 0, SF_PAGE_SIZE);
+}
 void cleanup(sf_vm_t *vm, sf_va_t va){
     size_t level2 = sf_va_vpn(va,2);
     size_t level1 = sf_va_vpn(va,1);
@@ -315,24 +332,7 @@ void cleanup(sf_vm_t *vm, sf_va_t va){
     }
 
 }
-bool empty_frame(sf_vm_t *vm, sf_frame_t frame){
-    if(frame == SF_INVALID_FRAME) return false;
-    sf_pa_t dist = frame * SF_PAGE_SIZE;
-    for(int i = 0; i < SF_PT_ENTRIES; i++){
-        sf_pte_t test = sf_vm_read_pte(vm, dist);
-        if(sf_pte_is_present(test)){
-            return false; 
-        }
-        dist += sizeof(sf_pte_t);
-    }
-    return true;
-    
-}
-void clear_frame(sf_vm_t *vm, sf_frame_t frame){
-    sf_frame_allocator_free(&(vm->frames), frame);
-    sf_pte_t *table = vm->data + frame * SF_PAGE_SIZE;
-    memset(table, 0, SF_PAGE_SIZE);
-}
+
 sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
 {
     // TODO: Remove the leaf, invalidate its TLB entry, and reclaim empty tables.

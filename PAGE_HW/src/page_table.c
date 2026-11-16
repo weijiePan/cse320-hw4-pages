@@ -271,7 +271,68 @@ sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
         }
 }
 
+void cleanup(sf_vm_t *vm, sf_va_t va){
+    size_t level2 = sf_va_vpn(va,2);
+    size_t level1 = sf_va_vpn(va,1);
+    size_t level0 = sf_va_vpn(va,0);
+    sf_frame_t frame2 = vm->root_frame;
+    sf_frame_t frame1 = 0;
+    sf_frame_t frame0 = 0;
+    sf_pte_t  l2p;
+    sf_pte_t  l1p;
+    sf_pte_t  l0p;
+    //clean up 1
 
+    sf_pa_t dist2 =  frame2 * SF_PAGE_SIZE +  level2 * sizeof(sf_pte_t);
+    l2p = sf_vm_read_pte(vm, dist2);
+    frame1 = sf_pte_frame(l2p);
+
+    sf_pa_t dist1 = frame1 * SF_PAGE_SIZE +  level1 * sizeof(sf_pte_t);
+    l1p = sf_vm_read_pte(vm, dist1);
+    frame0 = sf_pte_frame(l1p);
+
+    sf_pa_t dist0 = frame0 * SF_PAGE_SIZE +  level0 * sizeof(sf_pte_t);
+    l0p = sf_vm_read_pte(vm, dist0);
+    //clear entry 0
+    l0p = sf_pte_make(sf_pte_frame(l0p), 0x0);
+    sf_vm_write_pte(vm, dist0, 0);
+
+    if(empty_frame(vm, frame0)){
+        clear_frame(vm, frame0);
+         //clear entry 1
+        l1p = sf_pte_make(sf_pte_frame(l1p), 0x0);
+        sf_vm_write_pte(vm, dist1, 0);
+    }
+    if(empty_frame(vm, frame1)){
+        clear_frame(vm, frame1);
+         //clear entry 1
+        l2p = sf_pte_make(sf_pte_frame(l2p), 0x0);
+        sf_vm_write_pte(vm, dist2, 0);
+    }
+    if(empty_frame(vm, frame2)){
+        vm->root_frame = SF_INVALID_FRAME;
+        clear_frame(vm, frame2);
+    }
+
+}
+bool empty_frame(sf_vm_t *vm, sf_frame_t frame){
+    if(frame == SF_INVALID_FRAME) return false;
+    sf_pa_t dist = frame * SF_PAGE_SIZE;
+    for(int i = 0; i < SF_PT_ENTRIES; i++){
+        sf_pte_t test = sf_vm_read_pte(vm, dist);
+        if(sf_pte_is_present(test)){
+            return false; 
+        }
+        dist += sizeof(sf_pte_t);
+    }
+    return true;
+    
+}
+void clear_frame(sf_vm_t *vm, sf_frame_t frame){
+    sf_frame_allocator_free(&(vm->frames), frame);
+    sf_pte_t *table = vm->data + frame * SF_PAGE_SIZE;
+    memset(table, 0, SF_PAGE_SIZE);
+}
 sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
 {
     // TODO: Remove the leaf, invalidate its TLB entry, and reclaim empty tables.
@@ -287,7 +348,7 @@ sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
         }
         
         if((result  = sf_vm_walk(vm, va, false, &out_pa)) == SF_VM_OK){          
-           sf_pte_t ent = sf_vm_read_pte(vm, out_pa);
+            sf_pte_t ent = sf_vm_read_pte(vm, out_pa);
              if(!sf_pte_is_present(ent)){
                 return(SF_VM_PAGE_FAULT);
             }
@@ -298,9 +359,9 @@ sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
                 return(SF_VM_INVALID_ADDRESS);
             }
             *out_frame = sf_pte_frame(ent);
-            ent = sf_pte_make(sf_pte_frame(ent), 0x0);
-            sf_vm_write_pte(vm, out_pa, 0);
+            
             sf_tlb_invalidate(&(vm->tlb), va);
+            cleanup(vm,va);
             return SF_VM_OK;
         }else{
             return result;

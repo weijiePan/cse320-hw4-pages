@@ -149,7 +149,7 @@ sf_vm_result_t sf_vm_lookup_page(
     if((result = sf_vm_walk(vm, va, false, &out_pa)) != SF_VM_OK) return result;
     sf_pte_t pte = sf_vm_read_pte(vm, out_pa);
     if(sf_pte_is_present(pte)){
-        if(!sf_permissions_valid(sf_pte_permissions(pte)) || !sf_frame_allocator_is_allocated(&(vm->frames),(pte))){
+        if(!sf_permissions_valid(sf_pte_permissions(pte)) || !sf_frame_allocator_is_allocated(&(vm->frames), sf_pte_frame(pte))){
             return(SF_VM_INVALID_ADDRESS);
         }
         *out_frame = sf_pte_frame(pte);

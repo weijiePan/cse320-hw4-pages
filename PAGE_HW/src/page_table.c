@@ -144,7 +144,22 @@ sf_vm_result_t sf_vm_lookup_page(
     (void)va;
     (void)out_frame;
     (void)out_permissions;
-    return SF_VM_INVALID_ADDRESS;
+    sf_pa_t out_pa; 
+    sf_vm_result_t result;
+    if((result = sf_vm_walk(vm, va, false, &out_pa)) != SF_VM_OK) return result;
+    sf_pte_t pte = sf_vm_read_pte(vm, out_pa);
+    if(sf_pte_is_present(pte)){
+        if(!sf_permissions_valid(sf_pte_permissions(pte)) || !sf_frame_allocator_is_allocated(&(vm->frames),(pte))){
+            return(SF_VM_INVALID_ADDRESS);
+        }
+        *out_frame = sf_pte_frame(pte);
+        *out_permissions = sf_pte_permissions(pte);
+        return SF_VM_OK;
+    }else{
+        return SF_VM_PAGE_FAULT;
+    }
+   
+
 }
 
 sf_vm_result_t sf_vm_translate(

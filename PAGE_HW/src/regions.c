@@ -36,7 +36,61 @@ sf_vm_result_t sf_vm_alloc(
     (void)pages;
     (void)permissions;
     (void)out_region;
-    return SF_VM_INVALID_ADDRESS;
+    if(pages == 0) return SF_VM_INVALID_ADDRESS;
+    sf_va_t max = (SF_VA_LIMIT - SF_USER_VA_BASE)/SF_PAGE_SIZE;
+    if(pages > max ) return SF_VM_INVALID_ADDRESS;
+    if(!sf_permissions_valid(permissions)) return SF_VM_PROTECTION_FAULT;
+    if(vm->region_count >= SF_VM_MAX_REGIONS || vm->next_allocation_id > INT64_MAX){
+        return SF_VM_OUT_OF_MEMORY;
+    }
+    sf_va_t byte_size = (sf_va_t)(pages * SF_PAGE_SIZE);
+    sf_va_t ptr = SF_USER_VA_BASE;
+    while(ptr < SF_VA_LIMIT && (SF_VA_LIMIT - ptr) >= byte_size){
+        bool is_reserved = false;
+        for(size_t i = 0; i < vm->region_count; i++){
+            sf_va_t start = vm->regions[i].start;
+            sf_va_t end = start + vm->regions[i].pages * SF_PAGE_SIZE;
+            if((ptr + byte_size) > start && ptr < end){
+                ptr = end;
+                is_reserved = true;
+                break;
+            }
+          
+        }
+        if(is_reserved){
+            continue;
+        }
+        sf_va_t next_spot;
+        sf_vm_result_t res = sf_vm_next_mapped_page(vm, ptr, ptr + byte_size, &next_spot);
+        if(res == SF_VM_INVALID_ADDRESS){
+            return SF_VM_INVALID_ADDRESS;
+        }
+        if(res == SF_VM_OK){
+            ptr = next_spot + SF_PAGE_SIZE;
+            continue;
+        }
+        break;
+    }
+    if( ptr >= SF_VA_LIMIT || (SF_VA_LIMIT - ptr) < byte_size){
+        return SF_VM_OUT_OF_MEMORY;
+    }
+    sf_vm_region_t new_region;
+    new_region.id = vm->next_allocation_id;
+    new_region.start = ptr;
+    new_region.pages = pages;
+    new_region.permissions = permissions;
+    size_t i = 0;
+    while(i < vm->region_count && (vm->regions[i].start) < ptr){
+        i++;
+    }
+    for(size_t j = vm->region_count; j > i; j--){
+        vm->regions[j] = vm->regions[j-1];
+    }
+    vm->regions[i] = new_region;
+    vm->region_count++;
+    vm->next_allocation_id++;
+    *out_region = new_region;
+    return SF_VM_OK;
 }
 
 sf_vm_result_t sf_vm_protect(

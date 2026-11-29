@@ -47,7 +47,6 @@
             if(vm->root_frame == SF_INVALID_FRAME && allocate == false){
                 return SF_VM_PAGE_FAULT;
             }else if(vm->root_frame == SF_INVALID_FRAME && allocate == true){
-                
                 if(!sf_frame_alloc(vm, &vm->root_frame)) return SF_VM_OUT_OF_MEMORY;
                 memset(&(vm->data[vm->root_frame * SF_PAGE_SIZE]), 0, SF_PAGE_SIZE);
                 did_allocate_root = true;
@@ -212,7 +211,7 @@ sf_vm_result_t sf_vm_resolve(
     (void)va;
     (void)access;
     (void)out_pa;
-    if(va % SF_PAGE_SIZE || va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
+    if(va < SF_USER_VA_BASE || va >= SF_VA_LIMIT){
         return SF_VM_INVALID_ADDRESS;
     }
     uint64_t perms = sf_access_permission(access);
@@ -221,18 +220,36 @@ sf_vm_result_t sf_vm_resolve(
     }
     sf_tlb_entry_t ent;
     if(sf_tlb_lookup(&(vm->tlb), va, &ent)){
+        vm->stats.tlb_hits++;
+        if(!(ent.permissions & perms)){
+            return SF_VM_PROTECTION_FAULT;
+        }
         *out_pa = ent.frame * SF_PAGE_SIZE;
         return SF_VM_OK;
     }
-    sf_vm_result_t result;
-    
-    if((result  = sf_vm_translate(vm, va, access, out_pa)) == SF_VM_OK){
-        return SF_VM_OK;
-    }else{
-        return result;
+    vm->stats.tlb_misses++;
+    sf_frame_t frame;
+    uint64_t frame_perms;
+    sf_vm_result_t res = sf_vm_lookup_page(vm, va, &frame, &frame_perms);
+    if(res == SF_VM_PAGE_FAULT){
+        vm->stats.page_faults++;
+        sf_vm_result_t res_res = sf_vm_handle_page_fault(vm, va, access);
+        if(res_res != SF_VM_OK){
+            return res_res;
+        }
+        res = sf_vm_lookup_page(vm, va, &frame, &frame_perms);
+        if(res != SF_VM_OK){
+            return res_res;
+        }
+    }else if(res == SF_VM_OK){
+        return res;
     }
-
-    return SF_VM_INVALID_ADDRESS;
+    sf_tlb_insert(&(vm->tlb), va, frame, frame_perms);
+    if(!(frame_perms & perms)){
+        return SF_VM_PROTECTION_FAULT;
+    }
+    *out_pa = (frame * SF_PAGE_SIZE) + sf_va_page_offset(va);
+    return SF_VM_OK;
 }
 
 sf_vm_result_t sf_vm_protect_page(sf_vm_t *vm, sf_va_t va, uint64_t permissions)
@@ -371,7 +388,28 @@ sf_vm_result_t sf_vm_unmap_page(sf_vm_t *vm, sf_va_t va, sf_frame_t *out_frame)
 
 }
 
-
+sf_va_t nextv2(sf_va_t va){
+    return ((va & ~((1ULL << 30) - 1)) + (1ULL << 30));
+}
+sf_va_t nextv1(sf_va_t va){
+    return ((va & ~((1ULL << 21) - 1)) + (1ULL << 21));
+}
+bool well_formed_intermediate(sf_vm_t *vm, sf_pte_t pte){
+    // Intermediate (levels 2 and 1): the flag bits are exactly SF_PTE_V. The frame it names is allocated, and it is not any table already on the path from the root down to the entry's own table. A cycle, a free frame, an out-of-range frame, a permission bit, or any other flag is SF_VM_INVALID_ADDRESS. Do not follow it.
+    if(sf_pte_flags(pte) != SF_PTE_V) return false;
+    sf_frame_t frame = sf_pte_frame(pte);
+    if(!sf_frame_allocator_is_allocated(&(vm->frames), frame)) return false;
+    return true;
+}
+bool well_formed_leaf(sf_vm_t *vm, sf_pte_t pte){
+    if(!sf_pte_is_present(pte)) return false;
+    if((sf_pte_flags(pte) & ~(SF_PTE_V | SF_PTE_PERMISSIONS))!= 0) return false;
+    uint64_t perm = sf_pte_permissions(pte);
+    if(!sf_permissions_valid(perm)) return false;
+    sf_frame_t frame = sf_pte_frame(pte);
+    if(!sf_frame_allocator_is_allocated(&(vm->frames), frame)) return false;
+    return true;
+}
 sf_vm_result_t sf_vm_next_mapped_page(
     sf_vm_t *vm, sf_va_t start, sf_va_t end, sf_va_t *out_va
 )
@@ -381,5 +419,62 @@ sf_vm_result_t sf_vm_next_mapped_page(
     (void)start;
     (void)end;
     (void)out_va;
-    return SF_VM_INVALID_ADDRESS;   
+    if(start % SF_PAGE_SIZE || start < SF_USER_VA_BASE || start >= SF_VA_LIMIT || start > end) return SF_VM_INVALID_ADDRESS;
+    if(end % SF_PAGE_SIZE || end < SF_USER_VA_BASE || end > SF_VA_LIMIT) return SF_VM_INVALID_ADDRESS;
+    if(vm->root_frame == SF_INVALID_FRAME || start == end){
+        return SF_VM_PAGE_FAULT;
+    }
+    sf_va_t ptr = start;
+
+    sf_frame_t root = vm->root_frame;   
+    if(!sf_frame_allocator_is_allocated(&(vm->frames), root)){
+        return SF_VM_INVALID_ADDRESS;
+    }
+    while(ptr < end){
+        size_t v2 = sf_va_vpn(ptr, 2);
+        sf_pa_t v2_pa = (root * SF_PAGE_SIZE ) + (v2 * sizeof(sf_pte_t));
+        sf_pte_t v2_pte = sf_vm_read_pte(vm, v2_pa);
+        if(!sf_pte_is_present(v2_pte) ){
+            sf_va_t nxt_v2 = nextv2(ptr);
+            if(nxt_v2 >= end || nxt_v2 < ptr){
+                ptr = end;
+            }else{
+                ptr = nxt_v2;
+            }
+            continue;
+        }
+        if(!well_formed_intermediate(vm,v2_pte)){
+            return SF_VM_INVALID_ADDRESS;
+        }
+        size_t v1 = sf_va_vpn(ptr, 1);
+        sf_frame_t frame1 = sf_pte_frame(v2_pte);
+        sf_pa_t v1_pa = (frame1 * SF_PAGE_SIZE ) + (v1 * sizeof(sf_pte_t));
+        sf_pte_t v1_pte = sf_vm_read_pte(vm, v1_pa);
+        if(!sf_pte_is_present(v1_pte) ){
+            sf_va_t nxt_v1 = nextv1(ptr);
+            if(nxt_v1 >= end || nxt_v1 < ptr){
+                ptr = end;
+            }else{
+                ptr = nxt_v1;
+            }
+            continue;
+        }   
+        if(!well_formed_intermediate(vm, v1_pte)){
+            return SF_VM_INVALID_ADDRESS;
+        }
+        size_t v0 = sf_va_vpn(ptr, 0);
+        sf_frame_t frame0 = sf_pte_frame(v1_pte);
+        sf_pa_t v0_pa = (frame0 * SF_PAGE_SIZE ) + (v0 * sizeof(sf_pte_t));
+        sf_pte_t v0_pte = sf_vm_read_pte(vm, v0_pa);
+        if(!sf_pte_is_present(v0_pte) ){
+            ptr += SF_PAGE_SIZE;
+            continue;
+        }   
+        if(!well_formed_leaf(vm, v0_pte)) return SF_VM_INVALID_ADDRESS;
+        *out_va = ptr;
+        return SF_VM_OK;
+    }
+
+    
+    return SF_VM_PAGE_FAULT;   
 }

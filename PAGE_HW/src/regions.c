@@ -13,6 +13,16 @@ const sf_vm_region_t *sf_vm_find_region(const sf_vm_t *vm, sf_va_t va)
     // TODO: Return the reservation containing va, or NULL if none exists.
     (void)vm;
     (void)va;
+size_t target = -1;
+    bool found = false;
+    //find id
+    for(int i = 0 ; i < vm->region_count; i++){
+        sf_va_t start = vm->regions[i].start;
+        sf_va_t end = start + vm->regions[i].pages * SF_PAGE_SIZE;
+        if(start <= va && va < end){
+            return &vm->regions[i];
+        }
+    }
     return NULL;
 }
 
@@ -23,7 +33,7 @@ bool sf_vm_range_available(sf_vm_t *vm, sf_va_t start, size_t pages)
     (void)vm;
     (void)start;
     (void)pages;
-    return false;
+    
 }
 
 sf_vm_result_t sf_vm_alloc(

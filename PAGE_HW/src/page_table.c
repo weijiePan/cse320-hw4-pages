@@ -90,6 +90,10 @@
                     return SF_VM_INVALID_ADDRESS;
                 }
                 sf_frame_t next_frame = sf_pte_frame(pte);
+                if(next_frame == vm->root_frame || next_frame == cur_frame){
+                    restore_failures(allocated_frames, written_spots, did_allocate_root, vm);
+                    return SF_VM_INVALID_ADDRESS;
+                }
                 if(!sf_frame_allocator_is_allocated(&(vm->frames)   , next_frame)){
                     restore_failures(allocated_frames, written_spots, did_allocate_root, vm);
                     return SF_VM_INVALID_ADDRESS;
@@ -302,8 +306,7 @@ bool empty_frame(sf_vm_t *vm, sf_frame_t frame){
 }
 void clear_frame(sf_vm_t *vm, sf_frame_t frame){
     sf_frame_allocator_free(&(vm->frames), frame);
-    sf_pte_t *table = vm->data + frame * SF_PAGE_SIZE;
-    memset(table, 0, SF_PAGE_SIZE);
+    memset(&(vm->data[frame * SF_PAGE_SIZE]), 0, SF_PAGE_SIZE);
 }
 void cleanup(sf_vm_t *vm, sf_va_t va){
     size_t level2 = sf_va_vpn(va,2);
@@ -396,8 +399,10 @@ sf_va_t nextv1(sf_va_t va){
 }
 bool well_formed_intermediate(sf_vm_t *vm, sf_pte_t pte){
     // Intermediate (levels 2 and 1): the flag bits are exactly SF_PTE_V. The frame it names is allocated, and it is not any table already on the path from the root down to the entry's own table. A cycle, a free frame, an out-of-range frame, a permission bit, or any other flag is SF_VM_INVALID_ADDRESS. Do not follow it.
+    
     if(sf_pte_flags(pte) != SF_PTE_V) return false;
     sf_frame_t frame = sf_pte_frame(pte);
+    if(frame == vm->root_frame) return false;
     if(!sf_frame_allocator_is_allocated(&(vm->frames), frame)) return false;
     return true;
 }

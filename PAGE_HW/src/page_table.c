@@ -224,7 +224,7 @@ sf_vm_result_t sf_vm_resolve(
         if(!(ent.permissions & perms)){
             return SF_VM_PROTECTION_FAULT;
         }
-        *out_pa = ent.frame * SF_PAGE_SIZE;
+        *out_pa = (ent.frame * SF_PAGE_SIZE) + sf_va_page_offset(va);
         return SF_VM_OK;
     }
     vm->stats.tlb_misses++;
@@ -239,9 +239,9 @@ sf_vm_result_t sf_vm_resolve(
         }
         res = sf_vm_lookup_page(vm, va, &frame, &frame_perms);
         if(res != SF_VM_OK){
-            return res_res;
+            return res;
         }
-    }else if(res == SF_VM_OK){
+    }else if(res != SF_VM_OK){
         return res;
     }
     sf_tlb_insert(&(vm->tlb), va, frame, frame_perms);

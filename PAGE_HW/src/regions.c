@@ -111,5 +111,46 @@ sf_vm_result_t sf_vm_free(sf_vm_t *vm, uint64_t allocation_id)
     // Visit resident mappings without scanning every reserved virtual page.
     (void)vm;
     (void)allocation_id;
-    return SF_VM_INVALID_ADDRESS;
+    size_t target = -1;
+    bool found = false;
+    //find id
+    for(int i = 0 ; i < vm->region_count; i++){
+        if(vm->regions[i].id == allocation_id){
+            found = true;
+            target = i;
+            break;
+        }
+    }
+    if(!found){
+        return SF_VM_INVALID_ADDRESS;
+    }
+    sf_va_t start = vm->regions[target].start;
+    sf_va_t end = start + vm->regions[target].pages * SF_PAGE_SIZE;
+    
+    sf_va_t new_va = start;
+    sf_va_t mapped_va;
+    sf_vm_result_t res;
+    while((res=sf_vm_next_mapped_page(vm, new_va, end, &mapped_va )) == SF_VM_OK){
+        new_va = mapped_va + SF_PAGE_SIZE;
+    }
+    if(res == SF_VM_INVALID_ADDRESS){
+        return SF_VM_INVALID_ADDRESS;
+    }
+    new_va = start;
+    while((res=sf_vm_next_mapped_page(vm, new_va, end, &mapped_va )) == SF_VM_OK){
+        sf_frame_t frame;
+        if(sf_vm_unmap_page(vm,mapped_va, &frame)!=SF_VM_OK){
+            return SF_VM_INVALID_ADDRESS;
+
+        }
+        sf_frame_free(vm,frame);
+        new_va = mapped_va + SF_PAGE_SIZE;
+    }
+    for(int j = target + 1; j < vm->region_count; j++){
+        vm->regions[j - 1] = vm->regions[j]; 
+    }
+    vm->region_count--;
+    
+    return SF_VM_OK;
+    
 }
